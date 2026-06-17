@@ -2,6 +2,7 @@ const state = {
   dashboard: null,
   projects: [],
   currentProject: null,
+  currentReport: null,
   filters: {
     status: 'all',
     keyword: ''
@@ -12,6 +13,7 @@ const els = {
   statsGrid: document.querySelector('#statsGrid'),
   projectList: document.querySelector('#projectList'),
   detailView: document.querySelector('#detailView'),
+  reportView: document.querySelector('#reportView'),
   emptyState: document.querySelector('#emptyState'),
   detailCode: document.querySelector('#detailCode'),
   detailTitle: document.querySelector('#detailTitle'),
@@ -28,7 +30,17 @@ const els = {
   projectForm: document.querySelector('#projectForm'),
   stageForm: document.querySelector('#stageForm'),
   inspectionForm: document.querySelector('#inspectionForm'),
-  paymentForm: document.querySelector('#paymentForm')
+  paymentForm: document.querySelector('#paymentForm'),
+  reportProjectCode: document.querySelector('#reportProjectCode'),
+  reportProjectName: document.querySelector('#reportProjectName'),
+  reportProjectMeta: document.querySelector('#reportProjectMeta'),
+  reportStatus: document.querySelector('#reportStatus'),
+  reportGenTime: document.querySelector('#reportGenTime'),
+  reportAnomalies: document.querySelector('#reportAnomalies'),
+  reportMetrics: document.querySelector('#reportMetrics'),
+  reportStages: document.querySelector('#reportStages'),
+  reportInspectionSummary: document.querySelector('#reportInspectionSummary'),
+  reportPaymentSummary: document.querySelector('#reportPaymentSummary')
 };
 
 const stageStatus = {
@@ -273,6 +285,159 @@ function renderRecords(project) {
     : '<div class="record"><p>暂无付款记录</p></div>';
 }
 
+function formatDateTime(isoString) {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  return `${y}-${m}-${d} ${hh}:${mm}`;
+}
+
+function renderReport(report) {
+  if (!report) return;
+
+  els.reportProjectCode.textContent = report.project.code;
+  els.reportProjectName.textContent = report.project.name;
+  els.reportProjectMeta.textContent = `${report.project.owner} · ${report.project.address} · 项目经理：${report.project.manager}`;
+  els.reportStatus.textContent = report.project.statusText;
+  els.reportGenTime.textContent = `生成时间：${formatDateTime(report.generatedAt)}`;
+
+  const s = report.summary;
+  els.reportMetrics.innerHTML = [
+    ['合同金额', `${yuan(s.contractAmount)} 元`],
+    ['已收款', `${yuan(s.paidAmount)} 元`],
+    ['未收款', `${yuan(s.outstandingAmount)} 元`],
+    ['整体进度', `${s.overallProgress}%`],
+    ['已完成节点', `${s.completedStageCount} / ${s.stageCount}`],
+    ['整改次数', `${s.reworkCount} 次`],
+    ['已验收产值', `${yuan(s.acceptedAmount)} 元`],
+    ['预计完工', dateText(s.expectedEndDate)]
+  ].map(([label, value]) => `
+    <div class="report-metric">
+      <span>${label}</span>
+      <strong>${value}</strong>
+    </div>
+  `).join('');
+
+  els.reportAnomalies.innerHTML = report.anomalies.length
+    ? report.anomalies.map(a => `
+        <div class="anomaly-alert">
+          <p>${escapeHtml(a.message)}</p>
+        </div>
+      `).join('')
+    : '';
+
+  els.reportStages.innerHTML = report.stages.length
+    ? report.stages.map(stage => `
+        <article class="report-stage-card ${stage.hasAnomaly ? 'anomaly' : ''}">
+          <div class="report-stage-head">
+            <h3>${stage.sequence}. ${escapeHtml(stage.title)}${stage.hasAnomaly ? '<span class="anomaly-badge">异常</span>' : ''}</h3>
+            <span class="chip">${stage.statusText}</span>
+          </div>
+          <div class="progress" title="进度 ${stage.progress}%">
+            <i style="--value:${stage.progress}%"></i>
+          </div>
+          <div class="report-stage-info">
+            <div><span>责任方</span><strong>${escapeHtml(stage.owner)}</strong></div>
+            <div><span>计划周期</span><strong>${dateText(stage.planStart)} 至 ${dateText(stage.planEnd)}</strong></div>
+            <div><span>节点金额</span><strong>${yuan(stage.amount)} 元</strong></div>
+            <div><span>已付款</span><strong>${yuan(stage.paidAmount)} 元</strong></div>
+          </div>
+          <div class="report-stage-info">
+            <div><span>验收次数</span><strong>${stage.inspectionCount} 次</strong></div>
+            <div><span>整改次数</span><strong>${stage.reworkCount} 次</strong></div>
+            <div><span>最近验收</span><strong>${stage.lastInspection ? dateText(stage.lastInspection.inspectedAt) : '-'}</strong></div>
+            <div><span>最近验收结果</span><strong>${stage.lastInspection ? (inspectionResult[stage.lastInspection.result] || stage.lastInspection.result) : '-'}</strong></div>
+          </div>
+          ${stage.note ? `<p style="margin:10px 0 0;color:var(--muted);font-size:13px;">备注：${escapeHtml(stage.note)}</p>` : ''}
+        </article>
+      `).join('')
+    : '<div class="empty"><p>暂无节点数据</p></div>';
+
+  const ins = report.inspectionSummary;
+  els.reportInspectionSummary.innerHTML = `
+    <div class="report-summary-item">
+      <span>验收总次数</span>
+      <strong>${ins.totalCount} 次</strong>
+    </div>
+    <div class="report-summary-item">
+      <span>通过次数</span>
+      <strong>${ins.passedCount} 次</strong>
+    </div>
+    <div class="report-summary-item">
+      <span>整改次数</span>
+      <strong>${ins.reworkCount} 次</strong>
+    </div>
+    <div class="report-summary-item">
+      <span>最近验收</span>
+      <strong>${ins.lastInspection ? dateText(ins.lastInspection.inspectedAt) : '-'}</strong>
+    </div>
+    <div class="report-summary-item">
+      <span>最近验收人</span>
+      <strong>${ins.lastInspection ? escapeHtml(ins.lastInspection.inspector) : '-'}</strong>
+    </div>
+  `;
+
+  const ps = report.paymentSummary;
+  els.reportPaymentSummary.innerHTML = `
+    <div class="report-summary-item">
+      <span>已收款总额</span>
+      <strong>${yuan(ps.totalPaid)} 元</strong>
+    </div>
+    <div class="report-summary-item">
+      <span>待收款</span>
+      <strong>${yuan(ps.outstanding)} 元</strong>
+    </div>
+    <div class="report-summary-item">
+      <span>付款笔数</span>
+      <strong>${ps.paymentCount} 笔</strong>
+    </div>
+    <div class="report-summary-item">
+      <span>最近付款</span>
+      <strong>${ps.lastPayment ? dateText(ps.lastPayment.paidAt) : '-'}</strong>
+    </div>
+    <div class="report-summary-item">
+      <span>最近付款人</span>
+      <strong>${ps.lastPayment ? escapeHtml(ps.lastPayment.payer) : '-'}</strong>
+    </div>
+  `;
+}
+
+async function openReport(projectId) {
+  try {
+    const report = await api(`/api/projects/${projectId}/report`);
+    state.currentReport = report;
+    renderReport(report);
+    els.detailView.classList.add('hidden');
+    els.emptyState.classList.add('hidden');
+    els.reportView.classList.remove('hidden');
+  } catch (error) {
+    showToast(error.message);
+  }
+}
+
+function closeReport() {
+  state.currentReport = null;
+  els.reportView.classList.add('hidden');
+  if (state.currentProject) {
+    els.detailView.classList.remove('hidden');
+  } else {
+    els.emptyState.classList.remove('hidden');
+  }
+}
+
+function printReport() {
+  if (!state.currentReport) return;
+  const projectCode = state.currentReport.project.code;
+  const genTime = formatDateTime(state.currentReport.generatedAt).replace(/[: ]/g, '-');
+  document.title = `项目汇报单_${projectCode}_${genTime}`;
+  window.print();
+  document.title = 'rw-renopay 装修工程进度与验收付款平台';
+}
+
 function renderActivities(activities) {
   els.activityList.innerHTML = activities.length
     ? activities.map(item => `
@@ -287,7 +452,11 @@ function renderActivities(activities) {
 async function selectProject(projectId) {
   state.currentProject = await api(`/api/projects/${projectId}`);
   renderProjects();
-  renderDetail();
+  if (!els.reportView.classList.contains('hidden')) {
+    openReport(projectId);
+  } else {
+    renderDetail();
+  }
 }
 
 async function patchStage(stageId, payload) {
@@ -306,6 +475,20 @@ function setDefaultDates() {
 
 document.querySelector('#refreshBtn').addEventListener('click', () => {
   loadAll(true).then(() => showToast('数据已刷新')).catch(error => showToast(error.message));
+});
+
+document.querySelector('#reportBtn').addEventListener('click', () => {
+  if (state.currentProject) {
+    openReport(state.currentProject.id);
+  }
+});
+
+document.querySelector('#reportBackBtn').addEventListener('click', () => {
+  closeReport();
+});
+
+document.querySelector('#printReportBtn').addEventListener('click', () => {
+  printReport();
 });
 
 document.querySelector('#newProjectToggle').addEventListener('click', () => {

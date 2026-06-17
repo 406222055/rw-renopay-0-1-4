@@ -19,6 +19,13 @@ const MIME = {
 };
 
 const STAGE_FLOW = ['planned', 'doing', 'inspection', 'accepted', 'paid'];
+const STAGE_STATUS = {
+  planned: '待开工',
+  doing: '施工中',
+  inspection: '待验收',
+  accepted: '已验收',
+  paid: '已付款'
+};
 const PROJECT_STATUS = {
   planned: '待开工',
   running: '施工中',
@@ -317,6 +324,113 @@ function projectDto(store, project) {
   };
 }
 
+function reportDto(store, project) {
+  const projectData = projectDto(store, project);
+  const stages = projectData.stages;
+  const inspections = projectData.inspections;
+  const payments = projectData.payments;
+
+  const anomalies = [];
+  if (money(project.contractAmount) <= 0) {
+    anomalies.push({ type: 'contract_amount_zero', message: '合同金额为零或未设置' });
+  }
+  if (!stages.length) {
+    anomalies.push({ type: 'no_stages', message: '项目暂无施工节点' });
+  }
+  const stagesWithNoInspection = stages.filter(stage =>
+    ['doing', 'inspection', 'accepted', 'paid'].includes(stage.status) &&
+    !inspections.some(ins => ins.stageId === stage.id)
+  );
+  if (stagesWithNoInspection.length) {
+    anomalies.push({
+      type: 'stages_no_inspection',
+      message: `${stagesWithNoInspection.length} 个节点无验收记录`,
+      stageIds: stagesWithNoInspection.map(s => s.id)
+    });
+  }
+  const stagesOverdue = stages.filter(stage => {
+    if (['accepted', 'paid'].includes(stage.status)) return false;
+    if (!stage.planEnd) return false;
+    return new Date(stage.planEnd) < new Date();
+  });
+  if (stagesOverdue.length) {
+    anomalies.push({
+      type: 'stages_overdue',
+      message: `${stagesOverdue.length} 个节点已超期未完成`,
+      stageIds: stagesOverdue.map(s => s.id)
+    });
+  }
+
+  const stageDetails = stages.map(stage => {
+    const stageInspections = inspections.filter(ins => ins.stageId === stage.id);
+    const stagePayments = payments.filter(pay => pay.stageId === stage.id);
+    const stagePaidAmount = stagePayments.reduce((sum, pay) => sum + money(pay.amount), 0);
+    const reworkCount = stageInspections.filter(ins => ins.result === 'rework').length;
+    const lastInspection = stageInspections[0] || null;
+    return {
+      ...stage,
+      statusText: STAGE_STATUS[stage.status] || stage.status,
+      paidAmount: stagePaidAmount,
+      inspectionCount: stageInspections.length,
+      reworkCount,
+      lastInspection,
+      hasAnomaly: anomalies.some(a => a.stageIds && a.stageIds.includes(stage.id))
+    };
+  });
+
+  const paymentSummary = {
+    totalPaid: projectData.paidAmount,
+    outstanding: projectData.outstandingAmount,
+    paymentCount: payments.length,
+    lastPayment: payments[0] || null
+  };
+
+  const inspectionSummary = {
+    totalCount: inspections.length,
+    passedCount: inspections.filter(ins => ins.result === 'passed').length,
+    reworkCount: projectData.reworkCount,
+    lastInspection: inspections[0] || null
+  };
+
+  return {
+    project: {
+      id: projectData.id,
+      code: projectData.code,
+      name: projectData.name,
+      owner: projectData.owner,
+      phone: projectData.phone,
+      address: projectData.address,
+      manager: projectData.manager,
+      designer: projectData.designer,
+      status: projectData.status,
+      statusText: projectData.statusText,
+      contractAmount: projectData.contractAmount,
+      startDate: projectData.startDate,
+      expectedEndDate: projectData.expectedEndDate,
+      risk: projectData.risk,
+      progress: projectData.progress
+    },
+    summary: {
+      contractAmount: projectData.contractAmount,
+      paidAmount: projectData.paidAmount,
+      outstandingAmount: projectData.outstandingAmount,
+      acceptedAmount: projectData.acceptedAmount,
+      overallProgress: projectData.progress,
+      reworkCount: projectData.reworkCount,
+      stageCount: stages.length,
+      completedStageCount: stages.filter(s => ['accepted', 'paid'].includes(s.status)).length,
+      expectedEndDate: projectData.expectedEndDate
+    },
+    stages: stageDetails,
+    payments,
+    inspections,
+    paymentSummary,
+    inspectionSummary,
+    anomalies,
+    generatedAt: new Date().toISOString()
+  };
+}
+
 function dashboard(store) {
   const projects = store.projects.map(project => projectDto(store, project));
   const totalContract = projects.reduce((sum, item) => sum + money(item.contractAmount), 0);
@@ -410,6 +524,13 @@ async function handleApi(req, res, url) {
       );
     }
     send(res, 200, projects);
+    return;
+  }
+
+  if (method === 'GET' && parts[0] === 'api' && parts[1] === 'projects' && parts[2] && parts[3] === 'report') {
+    const project = store.projects.find(item => item.id === parts[2]);
+    if (!project) return notFound(res);
+    send(res, 200, reportDto(store, project));
     return;
   }
 

@@ -71,6 +71,57 @@
             <p>左侧项目选中后，可维护施工节点、验收记录和阶段付款。</p>
           </div>
 
+          <div id="reportView" class="report-view hidden">
+            <div class="report-toolbar no-print">
+              <button id="reportBackBtn" class="ghost-btn">← 返回详情</button>
+              <div class="report-actions">
+                <button id="printReportBtn" class="secondary-btn">打印 / 导出 PDF</button>
+              </div>
+            </div>
+            <div id="reportContent" class="report-content">
+              <div class="report-header">
+                <div>
+                  <p class="eyebrow" id="reportProjectCode"></p>
+                  <h1 id="reportProjectName"></h1>
+                  <p id="reportProjectMeta" class="report-subtitle"></p>
+                </div>
+                <div class="report-header-right">
+                  <span class="status-pill" id="reportStatus"></span>
+                  <p class="report-gen-time" id="reportGenTime"></p>
+                </div>
+              </div>
+
+              <div id="reportAnomalies" class="report-anomalies"></div>
+
+              <section class="report-section">
+                <h2 class="report-section-title">项目概览</h2>
+                <div class="report-metrics" id="reportMetrics"></div>
+              </section>
+
+              <section class="report-section">
+                <h2 class="report-section-title">节点完成情况</h2>
+                <div id="reportStages" class="report-stages"></div>
+              </section>
+
+              <section class="report-section">
+                <div class="record-columns">
+                  <div>
+                    <h2 class="report-section-title">验收记录汇总</h2>
+                    <div id="reportInspectionSummary" class="report-summary"></div>
+                  </div>
+                  <div>
+                    <h2 class="report-section-title">付款记录汇总</h2>
+                    <div id="reportPaymentSummary" class="report-summary"></div>
+                  </div>
+                </div>
+              </section>
+
+              <div class="report-footer">
+                <p>本汇报单由系统自动生成，数据以项目详情页为准。</p>
+              </div>
+            </div>
+          </div>
+
           <div id="detailView" class="detail-view hidden">
             <div class="detail-head">
               <div>
@@ -78,7 +129,10 @@
                 <h2 id="detailTitle"></h2>
                 <p id="detailMeta"></p>
               </div>
-              <span id="detailStatus" class="status-pill"></span>
+              <div class="detail-head-actions">
+                <span id="detailStatus" class="status-pill"></span>
+                <button id="reportBtn" class="secondary-btn">项目汇报</button>
+              </div>
             </div>
 
             <div class="detail-metrics" id="detailMetrics"></div>
